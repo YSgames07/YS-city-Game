@@ -1,1 +1,537 @@
 
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>YS City</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#83d8ff;font-family:Arial}
+#hud,#help{position:fixed;z-index:5;color:white;background:#101827dd;padding:10px 13px;border-radius:12px;line-height:1.5}
+#hud{top:10px;left:10px}
+#help{bottom:10px;left:10px;font-size:12px}
+#viewBtn{position:fixed;right:12px;top:12px;z-index:9;background:#7045d8}
+#speed{display:none;position:fixed;right:14px;top:65px;z-index:7;background:#111827e8;color:#7dffb0;padding:10px;border-radius:12px}
+#mobile{position:fixed;right:10px;bottom:12px;z-index:8;display:grid;grid-template-columns:repeat(3,54px);gap:5px}
+button{border:0;border-radius:12px;background:#3548df;color:white;padding:12px 5px;font-weight:bold;touch-action:none}
+@media(hover:hover) and (pointer:fine){#mobile{display:none}}
+</style>
+</head>
+<body>
+<div id="hud"><b>🌈 YS CITY</b><br><span id="status">Walking</span><br>People: 300<br>Cars: 22<br><span id="message">Explore YS City!</span></div>
+<button id="viewBtn" onclick="cycleView()">U: Camera</button>
+<div id="speed">SPEED: <span id="speedValue">0</span> KM/H</div>
+<div id="help">WASD: Move / Drive | Mouse: Look<br>U: Camera | Space: Jump | E: Enter/Exit | F: Tag</div>
+<div id="mobile">
+<button data-key="w">▲</button><button onclick="action()">E</button><button onclick="tag()">TAG</button>
+<button data-key="a">◀</button><button data-key="s">▼</button><button data-key="d">▶</button>
+<button onclick="jump()">JUMP</button><button data-key="shift">RUN</button><button onclick="cycleView()">U</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+if(!window.THREE){alert("Internet चालू करके गेम खोलें");throw Error("Three.js missing")}
+
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x83d8ff);
+scene.fog=new THREE.Fog(0x83d8ff,150,340);
+
+const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.1,600);
+const renderer=new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1));
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xb9eaff,0x657b62,2));
+const sun=new THREE.DirectionalLight(0xffe3b0,1.5);
+sun.position.set(50,100,40);
+scene.add(sun);
+
+const mats=new Map();
+function mat(c){
+ if(!mats.has(c))mats.set(c,new THREE.MeshLambertMaterial({color:c}));
+ return mats.get(c);
+}
+const cube=new THREE.BoxGeometry(1,1,1);
+function box(parent,x,y,z,w,h,d,color){
+ const m=new THREE.Mesh(cube,mat(color));
+ m.position.set(x,y,z);
+ m.scale.set(w,h,d);
+ parent.add(m);
+ return m;
+}
+function say(t){document.getElementById("message").textContent=t}
+
+box(scene,0,-.35,0,500,.6,500,0x55a94e);
+
+/* सड़कें */
+for(let n=-200;n<=200;n+=40){
+ box(scene,n,.015,0,11,.05,500,0x30343b);
+ box(scene,0,.015,n,500,.05,11,0x30343b);
+ for(let k=-240;k<240;k+=12){
+  box(scene,n,.05,k,.22,.025,4,0xffdf79);
+  box(scene,k,.05,n,4,.025,.22,0xffdf79);
+ }
+}
+
+/* घास */
+const grassGeo=new THREE.ConeGeometry(.12,.65,3);
+const grassMat=new THREE.MeshLambertMaterial({color:0x39a832});
+const grass=new THREE.InstancedMesh(grassGeo,grassMat,6500);
+const dummy=new THREE.Object3D();
+const grassColors=[0x249b32,0x45bd38,0x70c943,0x188b36,0x91d84b];
+let gi=0;
+for(let i=0;i<6500;i++){
+ let x=(Math.random()-.5)*480;
+ let z=(Math.random()-.5)*480;
+ if(Math.abs(x%40)<7 || Math.abs(z%40)<7)continue;
+ dummy.position.set(x,.12,z);
+ dummy.rotation.y=Math.random()*Math.PI;
+ dummy.scale.set(.5+Math.random(),.5+Math.random()*1.2,.5+Math.random());
+ dummy.updateMatrix();
+ grass.setMatrixAt(gi,dummy.matrix);
+ grass.setColorAt(gi,new THREE.Color(grassColors[Math.floor(Math.random()*grassColors.length)]));
+ gi++;
+}
+grass.count=gi;
+scene.add(grass);
+
+/* इमारतें - सीढ़ियाँ हटाई गईं */
+const buildings=[];
+const palette=[0xff7777,0xffbb55,0x67c8ff,0xb68aff,0x65d6a0,0xff80c8,0xf2e36d,0x8bd8d1,0xff9866,0xa8a8ff];
+
+for(let ix=-4;ix<=4;ix++)for(let iz=-4;iz<=4;iz++){
+ const x=ix*40+20,z=iz*40+20;
+ if(Math.abs(x)>185||Math.abs(z)>185)continue;
+
+ const w=12+Math.random()*10;
+ const d=12+Math.random()*10;
+ const h=9+Math.random()*17;
+ const color=palette[Math.floor(Math.random()*palette.length)];
+ const g=new THREE.Group();
+ g.position.set(x,0,z);
+ scene.add(g);
+
+ box(g,0,.12,0,w,.24,d,0xb9a88b);
+ box(g,-w/2,h/2,0,.45,h,d,color);
+ box(g,w/2,h/2,0,.45,h,d,color);
+ box(g,0,h/2,d/2,w,h,.45,color);
+
+ /* सामने की दीवार में गेट के लिए खुली जगह */
+ const gap=4.2;
+ const sideWidth=(w-gap)/2;
+ box(g,-(w+gap)/4,h/2,-d/2,sideWidth,h,.45,color);
+ box(g,(w+gap)/4,h/2,-d/2,sideWidth,h,.45,color);
+
+ box(g,0,h+.12,0,w+.4,.35,d+.4,palette[Math.floor(Math.random()*palette.length)]);
+
+ const door=box(g,0,1.65,-d/2-.28,3.4,3.3,.22,0x704326);
+
+ for(let yy=3;yy<h-1;yy+=4){
+  box(g,-w/2-.24,yy,0,.08,1.5,2,0x55e6ff);
+  box(g,w/2+.24,yy,0,.08,1.5,2,0xffd76a);
+  box(g,0,yy,d/2+.24,2,1.5,.08,0xff9ad5);
+ }
+
+ buildings.push({g,door,x,z,w,d,h,open:false});
+}
+
+/* पेड़ */
+for(let i=0;i<110;i++){
+ const x=(Math.random()-.5)*400;
+ const z=(Math.random()-.5)*400;
+ if(Math.abs(x%40)<10||Math.abs(z%40)<10)continue;
+ box(scene,x,1.2,z,.65,2.4,.65,0x80502e);
+ const crown=new THREE.Mesh(new THREE.SphereGeometry(1.8,6,5),mat(0x20a34c));
+ crown.position.set(x,3.3,z);
+ scene.add(crown);
+}
+
+/* स्ट्रीट लाइट */
+for(let x=-180;x<=180;x+=40)for(let z=-180;z<=180;z+=40){
+ if(Math.abs(x)<15||Math.abs(z)<15)continue;
+ box(scene,x,2.4,z,.15,4.8,.15,0x555555);
+ box(scene,x,4.9,z,.8,.18,.8,0xffee99);
+}
+
+/* खिलाड़ी */
+const player=new THREE.Group();
+scene.add(player);
+player.position.set(0,0,15);
+
+box(player,0,1.35,0,.75,1.1,.42,0x2454dd);
+const head=new THREE.Mesh(new THREE.BoxGeometry(.55,.55,.55),mat(0xffc28c));
+head.position.y=2.2;
+player.add(head);
+
+const armL=box(player,-.52,1.35,0,.22,.85,.24,0xffc28c);
+const armR=box(player,.52,1.35,0,.22,.85,.24,0xffc28c);
+const legL=box(player,-.2,.45,0,.25,.9,.28,0x26354e);
+const legR=box(player,.2,.45,0,.25,.9,.28,0x26354e);
+
+const tool=new THREE.Group();
+camera.add(tool);
+box(tool,0,0,0,.22,.22,.65,0x19d9ee);
+box(tool,0,-.16,.12,.16,.3,.2,0x26354e);
+tool.position.set(.52,-.43,-.8);
+
+let yaw=0,pitch=0,vertical=0,onGround=true;
+let inCar=null,carSpeed=0,viewMode=0;
+let walkingPhase=0;
+const keys={},cars=[],people=[];
+
+function cycleView(){
+ viewMode=(viewMode+1)%3;
+ tool.visible=viewMode===0;
+ say(["First Person","Third Person","Front View"][viewMode]);
+}
+document.addEventListener("keydown",e=>{
+ keys[e.key.toLowerCase()]=true;
+ if(e.code==="Space"){e.preventDefault();jump()}
+ if(e.key.toLowerCase()==="e")action();
+ if(e.key.toLowerCase()==="f")tag();
+ if(e.key.toLowerCase()==="u")cycleView();
+});
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+document.addEventListener("click",()=>{
+ if(document.pointerLockElement!==document.body)
+ document.body.requestPointerLock?.();
+});
+document.addEventListener("mousemove",e=>{
+ if(document.pointerLockElement===document.body){
+  yaw-=e.movementX*.002;
+  pitch-=e.movementY*.002;
+  pitch=Math.max(-1.15,Math.min(1.15,pitch));
+ }
+});
+document.querySelectorAll("[data-key]").forEach(b=>{
+ const k=b.dataset.key;
+ b.addEventListener("pointerdown",e=>{e.preventDefault();keys[k]=true});
+ ["pointerup","pointerleave","pointercancel"].forEach(ev=>
+ b.addEventListener(ev,()=>keys[k]=false));
+});
+
+/* 300 NPC इंसान */
+const count=300;
+const npc=[];
+const bodyIM=new THREE.InstancedMesh(new THREE.BoxGeometry(.55,1.05,.34),mat(0xffffff),count);
+const headIM=new THREE.InstancedMesh(new THREE.BoxGeometry(.45,.45,.45),mat(0xffffff),count);
+const armIM=new THREE.InstancedMesh(new THREE.BoxGeometry(.2,.85,.22),mat(0xffffff),count*2);
+const legIM=new THREE.InstancedMesh(new THREE.BoxGeometry(.23,.85,.25),mat(0xffffff),count*2);
+const tempColor=new THREE.Color();
+
+for(const im of [bodyIM,headIM,armIM,legIM]){
+ im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+ scene.add(im);
+}
+const shirts=[0xf04455,0x2468e8,0x18a878,0xff9d24,0x9c55cf,0xff68ae,0x20bccc,0xf2dc45,0x39485e];
+const skins=[0xffd0a1,0xd99b6c,0xb97950,0xf0bd91,0x9a6545,0xe7ad7b];
+const pants=[0x263b72,0x30343b,0x754a2c,0x4c6478,0x222222];
+
+for(let i=0;i<count;i++){
+ const p={
+  x:(Math.random()-.5)*380,
+  z:(Math.random()-.5)*380,
+  a:Math.random()*Math.PI*2,
+  t:Math.random()*3,
+  phase:Math.random()*6,
+  shirt:shirts[Math.floor(Math.random()*shirts.length)],
+  skin:skins[Math.floor(Math.random()*skins.length)],
+  pants:pants[Math.floor(Math.random()*pants.length)]
+ };
+ npc.push(p);
+ bodyIM.setColorAt(i,tempColor.setHex(p.shirt));
+ headIM.setColorAt(i,tempColor.setHex(p.skin));
+ armIM.setColorAt(i*2,tempColor.setHex(p.skin));
+ armIM.setColorAt(i*2+1,tempColor.setHex(p.skin));
+ legIM.setColorAt(i*2,tempColor.setHex(p.pants));
+ legIM.setColorAt(i*2+1,tempColor.setHex(p.pants));
+}
+
+function updateCrowd(dt){
+ const d=new THREE.Object3D();
+ for(let i=0;i<count;i++){
+  const p=npc[i];
+  p.t-=dt;
+  if(p.t<=0){
+   p.a=Math.round(Math.random()*3)*Math.PI/2;
+   p.t=2+Math.random()*4;
+  }
+
+  const dx=Math.sin(p.a);
+  const dz=Math.cos(p.a);
+  p.x+=dx*dt*.75;
+  p.z+=dz*dt*.75;
+  p.phase+=dt*7;
+
+  const swing=Math.sin(p.phase)*.45;
+  const rot=p.a;
+
+  d.position.set(p.x,.95,p.z);
+  d.rotation.set(0,rot,0);
+  d.scale.set(1,1,1);
+  d.updateMatrix();
+  bodyIM.setMatrixAt(i,d.matrix);
+
+  d.position.set(p.x,1.75,p.z);
+  d.rotation.set(0,rot,0);
+  d.updateMatrix();
+  headIM.setMatrixAt(i,d.matrix);
+
+  const leftX=-Math.cos(rot)*.38;
+  const leftZ=Math.sin(rot)*.38;
+  const rightX=-leftX;
+  const rightZ=-leftZ;
+
+  d.position.set(p.x+leftX,1.05,p.z+leftZ);
+  d.rotation.set(swing,rot,0);
+  d.updateMatrix();
+  armIM.setMatrixAt(i*2,d.matrix);
+
+  d.position.set(p.x+rightX,1.05,p.z+rightZ);
+  d.rotation.set(-swing,rot,0);
+  d.updateMatrix();
+  armIM.setMatrixAt(i*2+1,d.matrix);
+
+  d.position.set(p.x-.13*Math.cos(rot),.38,p.z+.13*Math.sin(rot));
+  d.rotation.set(-swing,rot,0);
+  d.updateMatrix();
+  legIM.setMatrixAt(i*2,d.matrix);
+
+  d.position.set(p.x+.13*Math.cos(rot),.38,p.z-.13*Math.sin(rot));
+  d.rotation.set(swing,rot,0);
+  d.updateMatrix();
+  legIM.setMatrixAt(i*2+1,d.matrix);
+ }
+ for(const im of [bodyIM,headIM,armIM,legIM])im.instanceMatrix.needsUpdate=true;
+}
+
+/* कारें */
+const carColors=[0xff3333,0x2255ff,0xffcc22,0x22cc88,0xff66bb,0x9b5cff,0xff8733,0x31c9d3,0xe83e8c,0x8bdc3f];
+function makeCar(x,z,axis,dir){
+ const g=new THREE.Group();
+ const col=carColors[Math.floor(Math.random()*carColors.length)];
+ box(g,0,.75,0,2.3,.85,4,col);
+ box(g,0,1.48,-.15,1.8,.75,1.9,0x42c9ef);
+ for(const sx of [-1,1])for(const sz of [-1,1]){
+  const w=new THREE.Mesh(new THREE.CylinderGeometry(.34,.34,.18,7),mat(0x171923));
+  w.rotation.z=Math.PI/2;
+  w.position.set(sx*1.18,.4,sz*1.35);
+  g.add(w);
+ }
+ g.position.set(x,0,z);
+ scene.add(g);
+ cars.push({group:g,axis,dir,speed:5+Math.random()*2,lane:axis==="x"?z:x});
+}
+for(let i=0;i<22;i++){
+ const horizontal=Math.random()<.5;
+ const road=-200+Math.floor(Math.random()*10)*40;
+ const pos=(Math.random()-.5)*380;
+ makeCar(horizontal?pos:road,horizontal?road:pos,horizontal?"x":"z",Math.random()<.5?1:-1);
+}
+
+function collide(x,z){
+ const r=.65;
+ for(const b of buildings){
+  const lx=x-b.x,lz=z-b.z;
+  if(Math.abs(lx)>b.w/2+r||Math.abs(lz)>b.d/2+r)continue;
+  if(Math.abs(Math.abs(lx)-b.w/2)<r&&Math.abs(lz)<b.d/2+r)return true;
+  if(Math.abs(lz-b.d/2)<r&&Math.abs(lx)<b.w/2+r)return true;
+  if(Math.abs(lz+b.d/2)<r&&Math.abs(lx)>2.1&&Math.abs(lx)<b.w/2+r)return true;
+  if(!b.open&&Math.abs(lz+b.d/2)<r&&Math.abs(lx)<=2.1)return true;
+ }
+ return false;
+}
+function movePlayer(dx,dz){
+ let nx=player.position.x+dx,nz=player.position.z;
+ if(!collide(nx,nz))player.position.x=nx;
+ nz=player.position.z+dz;
+ nx=player.position.x;
+ if(!collide(nx,nz))player.position.z=nz;
+}
+
+function jump(){
+ if(onGround&&!inCar){vertical=8.5;onGround=false}
+}
+
+const projectiles=[];
+function tag(){
+ const ball=new THREE.Mesh(new THREE.SphereGeometry(.15,8,6),mat(0x00ffff));
+ ball.position.copy(camera.position);
+ const dir=new THREE.Vector3();
+ camera.getWorldDirection(dir);
+ scene.add(ball);
+ projectiles.push({mesh:ball,dir,life:2});
+ say("✨ Tagger!");
+}
+function updateProjectiles(dt){
+ for(let i=projectiles.length-1;i>=0;i--){
+  const s=projectiles[i];
+  s.mesh.position.addScaledVector(s.dir,34*dt);
+  s.life-=dt;
+  for(const p of npc){
+   if(Math.hypot(s.mesh.position.x-p.x,s.mesh.position.z-p.z)<.7){
+    say("NPC Tagged!");
+    s.life=0;
+    break;
+   }
+  }
+  if(s.life<=0){
+   scene.remove(s.mesh);
+   projectiles.splice(i,1);
+  }
+ }
+}
+
+function action(){
+ if(inCar){
+  player.position.copy(inCar.group.position);
+  player.position.x+=3;
+  inCar=null;
+  carSpeed=0;
+  player.visible=true;
+  document.getElementById("speed").style.display="none";
+  document.getElementById("viewBtn").style.display="block";
+  say("Car से उतर गए!");
+  return;
+ }
+
+ let nearCar=null,cd=7;
+ for(const c of cars){
+  const d=player.position.distanceTo(c.group.position);
+  if(d<cd){cd=d;nearCar=c}
+ }
+ if(nearCar){
+  inCar=nearCar;
+  carSpeed=0;
+  player.visible=false;
+  document.getElementById("speed").style.display="block";
+  document.getElementById("viewBtn").style.display="none";
+  say("Car में बैठ गए!");
+  return;
+ }
+
+ let near=null,bd=8;
+ for(const b of buildings){
+  const d=Math.hypot(player.position.x-b.x,player.position.z-(b.z-b.d/2));
+  if(d<bd){bd=d;near=b}
+ }
+ if(near){
+  near.open=!near.open;
+  say(near.open?"Gate खुल गया!":"Gate बंद हो गया!");
+ }else say("Car या gate के पास जाओ");
+}
+
+/* गेम लूप */
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);
+ const dt=Math.min(clock.getDelta(),.04);
+
+ updateCrowd(dt);
+ updateProjectiles(dt);
+
+ for(const c of cars){
+  if(c===inCar)continue;
+  const g=c.group;
+  if(c.axis==="x"){
+   g.position.x+=c.dir*c.speed*dt;
+   g.position.z=c.lane;
+   g.rotation.y=c.dir>0?Math.PI/2:-Math.PI/2;
+   if(Math.abs(g.position.x)>220)g.position.x=-c.dir*220;
+  }else{
+   g.position.z+=c.dir*c.speed*dt;
+   g.position.x=c.lane;
+   g.rotation.y=c.dir>0?0:Math.PI;
+   if(Math.abs(g.position.z)>220)g.position.z=-c.dir*220;
+  }
+ }
+
+ for(const b of buildings){
+  const target=b.open?-(b.w/2-1.8):0;
+  b.door.position.x+=(target-b.door.position.x)*Math.min(1,dt*5);
+ }
+
+ if(inCar){
+  const f=(keys.w?1:0)-(keys.s?1:0);
+  const turn=(keys.d?1:0)-(keys.a?1:0);
+  carSpeed+=(f*16-carSpeed*2.1)*dt;
+  inCar.group.rotation.y-=turn*dt*1.35;
+  const dir=new THREE.Vector3(Math.sin(inCar.group.rotation.y),0,Math.cos(inCar.group.rotation.y));
+  inCar.group.position.addScaledVector(dir,carSpeed*dt);
+  player.position.copy(inCar.group.position);
+
+  document.getElementById("speedValue").textContent=Math.round(Math.abs(carSpeed)*3.6);
+  camera.position.set(inCar.group.position.x,inCar.group.position.y+2.05,inCar.group.position.z);
+  camera.rotation.order="YXZ";
+  camera.rotation.y=yaw;
+  camera.rotation.x=pitch;
+  document.getElementById("status").textContent="Driving";
+ }else{
+  const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+  const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+  let dx=0,dz=0;
+  if(keys.w){dx+=forward.x;dz+=forward.z}
+  if(keys.s){dx-=forward.x;dz-=forward.z}
+  if(keys.d){dx+=right.x;dz+=right.z}
+  if(keys.a){dx-=right.x;dz-=right.z}
+
+  const moving=Math.abs(dx)+Math.abs(dz)>0;
+  const len=Math.hypot(dx,dz)||1;
+  const step=(keys.shift?10:6)*dt;
+  movePlayer(dx/len*step,dz/len*step);
+
+  if(moving){
+   walkingPhase+=dt*10;
+   const swing=Math.sin(walkingPhase)*.55;
+   armL.rotation.x=swing;
+   armR.rotation.x=-swing;
+   legL.rotation.x=-swing;
+   legR.rotation.x=swing;
+  }else{
+   armL.rotation.x=0;
+   armR.rotation.x=0;
+   legL.rotation.x=0;
+   legR.rotation.x=0;
+  }
+
+  vertical-=20*dt;
+  player.position.y+=vertical*dt;
+  const floor=0;
+  if(player.position.y<floor){
+   player.position.y=floor;
+   vertical=0;
+   onGround=true;
+  }
+
+  player.rotation.y=yaw+Math.PI;
+
+  if(viewMode===0){
+   camera.position.set(player.position.x,player.position.y+2.1,player.position.z);
+   camera.rotation.order="YXZ";
+   camera.rotation.y=yaw;
+   camera.rotation.x=pitch;
+  }else{
+   const face=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+   const offset=viewMode===1?face.clone().multiplyScalar(6):face.clone().multiplyScalar(-6);
+   camera.position.copy(player.position).add(offset);
+   camera.position.y+=2.8;
+   camera.lookAt(player.position.x,player.position.y+1.25,player.position.z);
+  }
+  document.getElementById("status").textContent="Walking";
+ }
+
+ renderer.render(scene,camera);
+}
+animate();
+
+addEventListener("resize",()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
+
